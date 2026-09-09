@@ -1,3 +1,5 @@
+#include <cstdint>
+#include <iomanip>
 #include <iostream>
 #include <stdexcept>
 #include <stdint.h>
@@ -6,7 +8,7 @@
 
 using BYTE = uint8_t;
 using WORD = uint16_t;
-using INSRTUCTION = uint8_t;
+using OP_CODE = uint8_t;
 
 class out_of_cycles : std::out_of_range {
 public:
@@ -14,7 +16,21 @@ public:
   ~out_of_cycles() {}
 };
 
-const INSRTUCTION LDA_IM = 0xA9;
+const OP_CODE 
+  LDA_IM = 0xA9,
+  LDA_ZP = 0xA5;
+
+struct Instruction {
+  OP_CODE op_code;
+
+  BYTE operand1;
+  BYTE operaand2;
+
+  BYTE reg1;
+  BYTE reg2;
+
+  WORD addr;
+};
 
 struct Memory {
   std::vector<BYTE> bytes;
@@ -57,7 +73,7 @@ struct CPU {
     this->P.I = 0x01;
   }
 
-  INSRTUCTION fetch(uint32_t& cycles, Memory& mem) {
+  BYTE fetch(uint32_t& cycles, Memory& mem) {
     if (cycles <= 0)
       throw out_of_cycles("Out of cycles");
     this->address_bus = this->PC;
@@ -65,8 +81,57 @@ struct CPU {
 
     return mem.bytes[this->address_bus];
   }
+  
+  WORD fetch_word(uint32_t& cycles, Memory& mem) {
+    if (cycles <= 0)
+        throw  out_of_cycles("Out of cycles");
 
-  void decode();
+    this->address_bus = this->PC;
+    /* Low byte */
+    BYTE byte1 = mem.bytes[this->address_bus];
+    this->PC -= sizeof(BYTE);
+    cycles -= 1;
+
+    this->address_bus = this->PC;
+    /* High byte */
+    BYTE byte2 = mem.bytes[this->address_bus];
+    cycles -= 1;
+
+    WORD addr = static_cast<WORD>(byte2) << (sizeof(BYTE) * 8) | static_cast<WORD>(byte1);
+    
+    return addr;
+  }
+
+  Instruction decode(OP_CODE op_code, uint32_t& cycles, Memory& mem) {
+    Instruction instr; 
+    BYTE data;
+
+    switch (op_code) {
+      case LDA_IM: 
+        /*
+         *  Read an additional byte
+         * */
+        data = fetch(cycles, mem);
+    
+        instr = {
+          .op_code = op_code,
+          .operand1 = data
+        };
+        break;
+      case LDA_ZP: 
+        data = fetch_word(cycles, mem);
+
+        instr = {
+          .op_code = op_code,
+          .addr = data
+        };
+                   
+      default:
+        break;
+    }
+
+    return instr;
+  }
 
   void execute();
 
@@ -113,10 +178,12 @@ int main (int argc, char *argv[]) {
   uint32_t cycles = 2;
 
   mem.bytes[0xFFFC] = LDA_IM;
-  INSRTUCTION instr = cpu.fetch(cycles, mem);
-  cpu.PC++;
+  mem.bytes[0xFFFB] = 100;
+  OP_CODE instr = cpu.fetch(cycles, mem);
+  cpu.PC -= sizeof(BYTE);
+  cpu.decode(instr, );
 
-  std::cout << "Instruction: " << std::hex << instr << "\n";
+  std::cout << "Instruction: " << std::hex << static_cast<int>(instr) << "\n";
 
   return 0;
 }
